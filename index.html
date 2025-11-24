@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>病院検索アプリ（Web版）</title>
+
+  <!-- PWA 用 追記ここから -->
+  <meta name="theme-color" content="#1976d2">
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- PWA 用 追記ここまで -->
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      background: #f5f5f5;
+    }
+
+    header {
+      background: #1976d2;
+      color: #fff;
+      padding: 12px 16px;
+      font-size: 18px;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    main {
+      padding: 12px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .search-bar input,
+    .search-bar select {
+      flex: 1;
+      min-width: 120px;
+      padding: 8px;
+      font-size: 14px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      box-sizing: border-box;
+    }
+
+    .hospital-card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .hospital-name {
+      font-weight: bold;
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+
+    .tag-row {
+      margin-bottom: 4px;
+    }
+
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      margin-right: 4px;
+      margin-bottom: 2px;
+      background: #e3f2fd;
+      color: #0d47a1;
+    }
+
+    .label {
+      font-size: 12px;
+      color: #666;
+    }
+
+    .value {
+      font-size: 13px;
+      margin-left: 4px;
+    }
+
+    .map-link {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 13px;
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #388e3c;
+      color: #388e3c;
+    }
+
+    .empty {
+      text-align: center;
+      color: #777;
+      font-size: 13px;
+      margin-top: 20px;
+    }
+
+    /* トップに戻るボタン */
+    #backToTop {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      padding: 10px 14px;
+      background: #1976d2;
+      color: #fff;
+      border: none;
+      border-radius: 50px;
+      font-size: 13px;
+      cursor: pointer;
+      display: none;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      z-index: 999;
+    }
+  </style>
+</head>
+<body>
+  <header>病院検索（住所＋地図連動）</header>
+
+  <main>
+    <div class="search-bar">
+      <input
+        id="keyword"
+        type="text"
+        placeholder="病院名・地域・住所で検索"
+      />
+
+      <!-- 区フィルター -->
+      <select id="areaFilter">
+        <option value="">すべての区</option>
+        <option value="西成区">西成区</option>
+        <option value="浪速区">浪速区</option>
+        <option value="阿倍野区">阿倍野区</option>
+        <option value="西区">西区</option>
+        <option value="東成区">東成区</option>
+        <option value="北区">北区</option>
+        <option value="天王寺区">天王寺区</option>
+        <option value="生野区">生野区</option>
+        <option value="中央区">中央区</option>
+        <option value="住之江区">住之江区</option>
+        <option value="大正区">大正区</option>
+        <option value="住吉区">住吉区</option>
+        <option value="東住吉区">東住吉区</option>
+        <option value="城東区">城東区</option>
+        <option value="港区">港区</option>
+        <option value="此花区">此花区</option>
+      </select>
+
+      <!-- 病棟フィルター -->
+      <select id="typeFilter">
+        <option value="">すべての病棟</option>
+        <option value="回復期">回復期</option>
+        <option value="地域包括">地域包括</option>
+        <option value="療養型">療養型</option>
+        <option value="精神病棟">精神病棟</option>
+      </select>
+    </div>
+
+    <div id="hospitalList"></div>
+    <div id="emptyMessage" class="empty" style="display:none;">
+      条件に合う病院がありません
+    </div>
+  </main>
+
+  <!-- トップに戻るボタン -->
+  <button id="backToTop">トップに戻る</button>
+
+  <script>
+    const hospitals = [
+      {
+        name: "思温病院",
+        area: "西成区",
+        address: "〒557-0034 大阪府大阪市西成区松１丁目１−３１",
+        type: ["療養型６０床", "地域包括６０床"],
+        note: "ST在籍　旧千本病院"
+      },
+      {
+        name: "愛壽記念病院",
+        area: "西成区",
+        address: "〒557-0025 大阪府大阪市西成区長橋３丁目６−４５",
+        type: ["療養型１３９床"],
+        note: "旧藤田記念病院"
+      },
+      {
+        name: "まちだ胃腸病院",
+        area: "西成区",
+        address: "〒557-0001 大阪府大阪市西成区山王１丁目１−１５",
+        type: ["療養型２９床"],
+        note: "内科　消化器内科"
+      },
+      {
+        name: "津守病院",
+        area: "西成区",
+        address: "〒557-0062 大阪府大阪市西成区津守３丁目５−１８",
+        type: ["療養型８０床"],
+        note: ""
+      },
+      {
+        name: "山本第三病院",
+        area: "西成区",
+        address: "〒557-0063 大阪府大阪市西成区南津守４丁目５−２０",
+        type: ["療養型８１床", "回復期２７床"],
+        note: ""
+      },
+      {
+        name: "愛染橋病院",
+        area: "浪速区",
+        address: "〒556-0005 大阪府大阪市浪速区日本橋５丁目１６−１５",
+        type: ["地域包括４０床"],
+        note: "　"
+      },
+      {
+        name: "富永病院",
+        area: "浪速区",
+        address: "〒556-0017 大阪府大阪市浪速区湊町１丁目４−４８",
+        type: ["回復期６０床","地域包括２２床"],
+        note: "脳神経外科"
+      },
+      {
+        name: "なにわ病院",
+        area: "浪速区",
+        address: "〒556-0021 大阪府大阪市浪速区幸町２丁目３−１１",
+        type: ["療養型１０９床","地域包括３１床"],
+        note: "内科　"
+      },
+      {
+        name: "相原第二病院",
+        area: "阿倍野区",
+        address: "〒545-0052 大阪府大阪市阿倍野区阿倍野筋３丁目１２−１０",
+        type: ["療養型４４床","地域包括８２床"],
+        note: "透析あり"
+      },
+      {
+        name: "帝塚山病院",
+        area: "阿倍野区",
+        address: "〒545-0037 大阪府大阪市阿倍野区帝塚山１丁目１２−１１",
+        type: ["療養型１００床"],
+        note: "　"
+      },
+      {
+        name: "帝塚山リハビリテーション病院",
+        area: "阿倍野区",
+        address: "〒545-0021 大阪府大阪市阿倍野区阪南町５丁目１５−５",
+        type: ["回復期５９床"],
+        note: ""
+      },
+      {
+        name: "越川病院",
+        area: "阿倍野区",
+        address: "〒545-0011 大阪府大阪市阿倍野区昭和町４丁目９−１",
+        type: ["療養型３９床"],
+        note: "内科　整形外科"
+      },
+      {
+        name: "大阪鉄道病院",
+        area: "阿倍野区",
+        address: "〒545-0053 大阪府大阪市阿倍野区松崎町１丁目２−２２",
+        type: ["回復期４０床","緩和ケア１９床"],
+        note: ""
+      },
+      {
+        name: "内藤病院",
+        area: "西区",
+        address: "〒550-0027 大阪府大阪市西区九条１丁目１５−２３",
+        type: ["療養型４５床","地域包括１６床"],
+        note: "内科　外科　整形外科"
+      },
+      {
+        name: "吉川病院",
+        area: "西区",
+        address: "〒550-0025 大阪府大阪市西区九条南３丁目２９−１４",
+        type: ["療養型５０床"],
+        note: "内科　外科　整形外科　皮膚科　泌尿器科"
+      },
+      {
+        name: "大野記念病院",
+        area: "西区",
+        address: "〒550-0015 大阪府大阪市西区南堀江１丁目２６−１０",
+        type: ["地域包括４５床"],
+        note: "透析あり"
+      },
+      {
+        name: "日新会病院",
+        area: "西区",
+        address: "〒550-0013 大阪府大阪市西区新町４丁目４−８",
+        type: ["療養型１７床"],
+        note: "旧北堀江病院　内科　透析あり"
+      },
+      {
+        name: "公道会病院",
+        area: "東成区",
+        address: "〒537-0013 大阪府大阪市東成区大今里南５丁目４−９",
+        type: ["療養型１０５床"],
+        note: "内科　呼吸器内科　整形外科　外科"
+      },
+      {
+        name: "加納総合病院",
+        area: "北区",
+        address: "〒531-0041 大阪府大阪市北区天神橋７丁目５−１５",
+        type: ["回復期９６床　療養型５３床"],
+        note: "　"
+      },
+      {
+        name: "早石病院",
+        area: "天王寺区",
+        address: "〒543-0027 大阪府大阪市天王寺区筆ケ崎町２−７５",
+        type: ["回復期５１床"],
+        note: "内科　外科　整形外科"
+      },
+      {
+        name: "辻外科リハビリテーション病院",
+        area: "天王寺区",
+        address: "〒543-0072 大阪府大阪市天王寺区生玉前町３−２４",
+        type: ["回復期３７床"],
+        note: "ST在籍　内科△　外科　整形外科"
+      },
+      {
+        name: "四天王寺病院",
+        area: "天王寺区",
+        address: "〒543-0052 大阪府大阪市天王寺区大道１丁目４−４１",
+        type: ["療養型４７床"],
+        note: ""
+      },
+      {
+        name: "大和中央病院",
+        area: "西成区",
+        address: "〒557-0025 大阪府大阪市西成区長橋１丁目２−７",
+        type: ["療養型３０床","地域包括３５床"],
+        note: ""
+      },
+      {
+        name: "山本第一病院",
+        area: "西成区",
+        address: "〒557-0041 大阪府大阪市西成区岸里３丁目１０−９",
+        type: ["療養型１２０床"],
+        note: "内科　"
+      },
+      {
+        name: "浦上病院",
+        area: "西成区",
+        address: "〒557-0003 大阪府大阪市西成区天下茶屋北２丁目５−１５",
+        type: ["療養型５１床"],
+        note: ""
+      },
+      {
+        name: "生野愛和病院",
+        area: "生野区",
+        address: "〒544-0015 大阪府大阪市生野区巽南５丁目７−６４",
+        type: ["療養型４８床"],
+        note: "透析あり"
+      },
+      {
+        name: "共和病院",
+        area: "生野区",
+        address: "〒544-0021 大阪府大阪市生野区勝山南４丁目１６−１０",
+        type: ["療養型８４床","地域包括４４床"],
+        note: ""
+      },
+      {
+        name: "相生病院",
+        area: "生野区",
+        address: "〒544-0024 大阪府大阪市生野区生野西３丁目２−５",
+        type: ["療養型５６床"],
+        note: "内科　消化器内科　"
+      },
+      {
+        name: "生野中央病院",
+        area: "生野区",
+        address: "〒544-0005 大阪府大阪市生野区中川５丁目４−２",
+        type: ["療養型８８床"],
+        note: "内科　整形外科　皮膚科　泌尿器科"
+      },
+      {
+        name: "大楠病院",
+        area: "生野区",
+        address: "〒544-0022 大阪府大阪市生野区舎利寺２丁目１０−１４",
+        type: ["療養型４５床"],
+        note: "内科　消化器内科　循環器内科　"
+      },
+      {
+        name: "育和会記念病院",
+        area: "生野区",
+        address: "〒544-0004 大阪府大阪市生野区巽北３丁目２０−２９",
+        type: ["回復期４７床"],
+        note: "　"
+      },
+      {
+        name: "村田病院",
+        area: "生野区",
+        address: "〒544-0011 大阪府大阪市生野区田島４丁目２−１",
+        type: ["回復期３０床"],
+        note: "脳神経外科"
+      },
+      {
+        name: "新大阪病院",
+        area: "生野区",
+        address: "〒544-0011 大阪府大阪市生野区田島１丁目１６−６",
+        type: ["療養型１３９床"],
+        note: ""
+      },
+      {
+        name: "朝日生野病院",
+        area: "生野区",
+        address: "〒544-0025 大阪府大阪市生野区生野東３丁目３−２３",
+        type: ["療養型９１床"],
+        note: "内科"
+      },
+      {
+        name: "吉栄会病院",
+        area: "生野区",
+        address: "〒544-0002 大阪府大阪市生野区小路２丁目１４−５",
+        type: ["療養型３２床"],
+        note: "ST在籍"
+      },
+      {
+        name: "芥川病院",
+        area: "生野区",
+        address: "〒544-0021 大阪府大阪市生野区勝山南４丁目４−１８",
+        type: ["療養型５０床"],
+        note: "内科　整形外科"
+      },
+      {
+        name: "行岡病院",
+        area: "北区",
+        address: "〒530-0021 大阪府大阪市北区浮田２丁目２−３",
+        type: ["療養型１１２床"],
+        note: ""
+      },
+      {
+        name: "大手前病院",
+        area: "中央区",
+        address: "〒540-0008 大阪府大阪市中央区大手前１丁目５−３４",
+        type: ["地域包括４６床"],
+        note: "透析あり"
+      },
+      {
+        name: "南港病院",
+        area: "住之江区",
+        address: "〒559-0011 大阪府大阪市住之江区北加賀屋２丁目１１−１５",
+        type: ["地域包括３６床"],
+        note: ""
+      },
+      {
+        name: "咲洲病院",
+        area: "住之江区",
+        address: "大阪府大阪市住之江区南港中２丁目１−３０",
+        type: ["療養型１３５床"],
+        note: "内科　皮膚科　"
+      },
+      {
+        name: "友愛会病院",
+        area: "住之江区",
+        address: "〒559-0006 大阪府大阪市住之江区浜口西３丁目５−１０",
+        type: ["回復期４２床"],
+        note: ""
+      },
+      {
+        name: "大阪府済生会泉尾病院",
+        area: "大正区",
+        address: "〒551-0032 大阪府大阪市大正区北村３丁目４−５",
+        type: ["回復期６０床","療養型４０床","地域包括６０床"],
+        note: "透析あり"
+      },
+      {
+        name: "大正病院",
+        area: "大正区",
+        address: "〒551-0002 大阪府大阪市大正区三軒家東５丁目５−１６",
+        type: ["療養型５５床"],
+        note: ""
+      },
+      {
+        name: "ほくとクリニック病院",
+        area: "大正区",
+        address: "〒551-0001 大阪府大阪市大正区三軒家西１丁目１８−７",
+        type: ["精神病棟５０床"],
+        note: "精神科"
+      },
+      {
+        name: "阪和記念病院",
+        area: "住吉区",
+        address: "〒558-0041 大阪府大阪市住吉区南住吉３丁目５−８",
+        type: ["療養型２１６床"],
+        note: ""
+      },
+      {
+        name: "あびこ病院",
+        area: "住吉区",
+        address: "〒558-0014 大阪府大阪市住吉区我孫子３丁目３−２０",
+        type: ["地域包括９２床"],
+        note: ""
+      },
+      {
+        name: "阪和病院",
+        area: "住吉区",
+        address: "〒558-0041 大阪府大阪市住吉区南住吉３丁目５−１５",
+        type: ["療養型５４９床"],
+        note: "　"
+      },
+      {
+        name: "阪和第二住吉病院",
+        area: "住吉区",
+        address: "〒558-0054 大阪府大阪市住吉区帝塚山東４丁目７−８",
+        type: ["療養型２００床"],
+        note: "内科　ST在籍"
+      },
+      {
+        name: "オリオノ病院",
+        area: "住吉区",
+        address: "〒558-0032 大阪府大阪市住吉区遠里小野１丁目１−１５",
+        type: ["療養型１０７床"],
+        note: "内科　皮膚科　耳鼻咽喉科"
+      },
+      {
+        name: "朋愛病院",
+        area: "東成区",
+        address: "〒537-0012 大阪府大阪市東成区大今里１丁目２５−１１",
+        type: ["療養型３８床","回復期５６床","地域包括？"],
+        note: "透析あり　"
+      },
+      {
+        name: "矢木脳神経外科病院",
+        area: "東成区",
+        address: "〒537-0011 大阪府大阪市東成区東今里２丁目１２−１３",
+        type: ["地域包括３６床"],
+        note: "脳神経外科　脳神経内科"
+      },
+      {
+        name: "中本病院",
+        area: "東成区",
+        address: "〒537-0025 大阪府大阪市東成区中道４丁目１３−１２",
+        type: ["療養型６０床","地域包括５５床"],
+        note: "　"
+      },
+      {
+        name: "外科野崎病院",
+        area: "東成区",
+        address: "〒537-0002 大阪府大阪市東成区深江南２丁目２０−１５",
+        type: ["地域包括13床"],
+        note: ""
+      },
+      {
+        name: "東住吉森本リハビリテーション病院",
+        area: "東住吉区",
+        address: "〒546-0022 大阪府大阪市東住吉区住道矢田４丁目２１−１０",
+        type: ["回復期５２床"],
+        note: ""
+      },
+      {
+        name: "西中病院",
+        area: "東住吉区",
+        address: "〒546-0013 大阪府大阪市東住吉区湯里５丁目９−６",
+        type: ["療養型２６床"],
+        note: ""
+      },
+      {
+        name: "白鷺病院",
+        area: "東住吉区",
+        address: "〒546-0002 大阪府大阪市東住吉区杭全７丁目１１−２３",
+        type: ["療養型３２床"],
+        note: "内科　外科　泌尿器科　透析あり"
+      },
+      {
+        name: "淀井病院",
+        area: "東住吉区",
+        address: "〒546-0041 大阪府大阪市東住吉区桑津２丁目８−８",
+        type: ["療養型４９床"],
+        note: "　"
+      },
+      {
+        name: "森之宮病院",
+        area: "城東区",
+        address: "〒536-0025 大阪府大阪市城東区森之宮２丁目１−８８",
+        type: ["回復期１５１床","地域包括４５床"],
+        note: ""
+      },
+      {
+        name: "すみれ病院",
+        area: "城東区",
+        address: "〒536-0001 大阪府大阪市城東区古市１丁目２０−８５",
+        type: ["地域包括８床"],
+        note: "内科　"
+      },
+      {
+        name: "東大阪病院",
+        area: "城東区",
+        address: "〒536-0005 大阪府大阪市城東区中央３丁目４−３２",
+        type: ["回復期６０床"],
+        note: "　"
+      },
+      {
+        name: "サトウ病院",
+        area: "城東区",
+        address: "〒536-0023 大阪府大阪市城東区東中浜１丁目２−２３",
+        type: ["療養型３６床"],
+        note: "　"
+      },
+      {
+        name: "大阪みなと中央病院",
+        area: "港区",
+        address: "〒552-0003 大阪府大阪市港区磯路１丁目７−１",
+        type: ["地域包括４５床"],
+        note: "　"
+      },
+      {
+        name: "多根脳神経リハビリテーション病院",
+        area: "港区",
+        address: "〒552-0011 大阪府大阪市港区南市岡１丁目１−４５",
+        type: ["回復期５０床"],
+        note: "基本多根総合病院からの受け入れのみ"
+      },
+      {
+        name: "多根第二病院",
+        area: "港区",
+        address: "〒552-0021 大阪府大阪市港区築港３丁目４",
+        type: ["病床２１６床"],
+        note: ""
+      },
+      {
+        name: "大阪暁明館病院",
+        area: "此花区",
+        address: "〒554-0012 大阪府大阪市此花区西九条５丁目４−８",
+        type: ["回復期１０２床","療養型９０床","地域包括４６床"],
+        note: "　"
+      },
+      {
+        name: "大津病院",
+        area: "此花区",
+        address: "〒554-0051 大阪府大阪市此花区酉島２丁目１−１５",
+        type: ["療養型６０床"],
+        note: ""
+      }
+    ];
+
+    const listEl = document.getElementById("hospitalList");
+    const emptyEl = document.getElementById("emptyMessage");
+    const keywordEl = document.getElementById("keyword");
+    const typeFilterEl = document.getElementById("typeFilter");
+    const areaFilterEl = document.getElementById("areaFilter");
+
+    function renderList() {
+      const keyword = keywordEl.value.trim().toLowerCase();
+      const typeFilter = typeFilterEl.value;
+      const areaFilter = areaFilterEl.value;
+
+      listEl.innerHTML = "";
+
+      const filtered = hospitals.filter((h) => {
+        const keywordTarget =
+          (h.name || "") + " " +
+          (h.area || "") + " " +
+          (h.address || "") + " " +
+          (h.note || "");
+
+        const matchKeyword =
+          !keyword ||
+          keywordTarget.toLowerCase().includes(keyword);
+
+        const matchArea =
+          !areaFilter || h.area === areaFilter;
+
+        const types = Array.isArray(h.type)
+          ? h.type
+          : (h.type ? [h.type] : []);
+
+        // 「療養型６０床」でも「療養型」でヒットするように includes を使用
+        const matchType =
+          !typeFilter || types.some(t => t.includes(typeFilter));
+
+        return matchKeyword && matchArea && matchType;
+      });
+
+      if (filtered.length === 0) {
+        emptyEl.style.display = "block";
+        return;
+      } else {
+        emptyEl.style.display = "none";
+      }
+
+      filtered.forEach((h) => {
+        const types = Array.isArray(h.type)
+          ? h.type
+          : (h.type ? [h.type] : []);
+
+        const mapQuery = encodeURIComponent(
+          (h.address || "") + " " + (h.name || "")
+        );
+
+        const card = document.createElement("div");
+        card.className = "hospital-card";
+
+        card.innerHTML = `
+          <div class="hospital-name">${h.name}</div>
+
+          <div class="tag-row">
+            ${
+              types.length
+                ? types.map(t => `<span class="tag">${t}</span>`).join("")
+                : `<span class="tag">種別なし</span>`
+            }
+            <span class="tag">${h.area || "地域不明"}</span>
+          </div>
+
+          <div>
+            <span class="label">住所:</span>
+            <span class="value">${h.address || "-"}</span>
+          </div>
+
+          <div>
+            <span class="label">備考:</span>
+            <span class="value">${h.note || "-"}</span>
+          </div>
+
+          <a
+            class="map-link"
+            href="https://www.google.com/maps?q=${mapQuery}"
+            target="_blank"
+            rel="noopener"
+          >
+            地図で見る（Googleマップ）
+          </a>
+        `;
+
+        listEl.appendChild(card);
+      });
+    }
+
+    keywordEl.addEventListener("input", renderList);
+    typeFilterEl.addEventListener("change", renderList);
+    areaFilterEl.addEventListener("change", renderList);
+
+    renderList();
+
+    const backToTopBtn = document.getElementById("backToTop");
+
+    window.addEventListener("scroll", () => {
+      if (window.scrollY > 200) {
+        backToTopBtn.style.display = "block";
+      } else {
+        backToTopBtn.style.display = "none";
+      }
+    });
+
+    backToTopBtn.addEventListener("click", () => {
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+      });
+    });
+
+    // ▼ PWA用 Service Worker 登録処理
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .catch(err => console.log('SW registration failed:', err));
+      });
+    }
+  </script>
+</body>
+</html>
